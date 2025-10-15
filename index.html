@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>实时汇率计算器</title>
+  <style>
+    :root {
+      --primary: #4f46e5;
+      --primary-dark: #3730a3;
+      --bg: #f7f8fc;
+      --card: #ffffff;
+      --text: #111827;
+      --border: #e5e7eb;
+      --radius: 12px;
+      --shadow: 0 6px 20px rgba(0,0,0,.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      width: 100%;
+      max-width: 420px;
+      padding: 32px 24px;
+    }
+    h1 { font-size: 24px; margin-bottom: 24px; text-align: center; }
+    .row {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .row.reverse { flex-direction: row-reverse; }
+    input[type=number], select {
+      flex: 1 1 120px;
+      padding: 12px 14px;
+      font-size: 18px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      transition: border .2s;
+    }
+    input[type=number]:focus, select:focus {
+      border-color: var(--primary);
+      outline: none;
+    }
+    button {
+      width: 100%;
+      padding: 14px;
+      font-size: 18px;
+      font-weight: 600;
+      color: #fff;
+      background: var(--primary);
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background .2s;
+    }
+    button:hover { background: var(--primary-dark); }
+    .result {
+      margin-top: 24px;
+      text-align: center;
+      font-size: 32px;
+      font-weight: 700;
+      word-break: break-all;
+    }
+    .rate {
+      text-align: center;
+      font-size: 14px;
+      color: #6b7280;
+      margin-top: 8px;
+    }
+    .error {
+      color: #ef4444;
+      text-align: center;
+      margin-top: 12px;
+    }
+    @media (max-width: 360px) {
+      h1 { font-size: 20px; }
+      input[type=number], select { font-size: 16px; }
+      .result { font-size: 26px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>实时汇率计算器</h1>
+
+    <div class="row">
+      <input id="amount" type="number" inputmode="decimal" min="0" step="any" placeholder="输入金额" value="1" />
+      <select id="from"></select>
+    </div>
+
+    <div class="row reverse">
+      <input id="result" type="text" readonly placeholder="换算结果" />
+      <select id="to"></select>
+    </div>
+
+    <button id="swap" title="交换货币">⇄ 交换</button>
+
+    <div class="result" id="txtResult">--</div>
+    <div class="rate" id="txtRate"></div>
+    <div class="error" id="txtError"></div>
+  </div>
+
+  <script>
+    const $ = sel => document.querySelector(sel);
+    const amountIn = $('#amount');
+    const resultIn = $('#result');
+    const fromSel  = $('#from');
+    const toSel    = $('#to');
+    const swapBtn  = $('#swap');
+    const txtResult= $('#txtResult');
+    const txtRate  = $('#txtRate');
+    const txtError = $('#txtError');
+
+    let rates = {};          // 原始汇率（以 USD 为基准）
+    let lastUpdate = '';
+
+    // 初始化
+    (async () => {
+      await loadRates();
+      fillSelects();
+      convert();
+      amountIn.focus();
+    })();
+
+    // 获取最新汇率（免密钥版）
+    async function loadRates() {
+      try {
+        txtError.textContent = '';
+        const res = await fetch('https://open.er-api.com/v6/latest/USD');
+        const data = await res.json();
+        if (data.result !== 'success') throw new Error('汇率接口异常');
+        rates = data.rates;
+        lastUpdate = data.time_last_update_utc.substr(0, 10);
+      } catch (e) {
+        txtError.textContent = '获取汇率失败，请稍后刷新重试';
+      }
+    }
+
+    // 填充下拉框
+    function fillSelects() {
+      const keys = Object.keys(rates).sort();
+      [fromSel, toSel].forEach(sel => {
+        sel.innerHTML = keys.map(c => `<option value="${c}">${c}</option>`).join('');
+      });
+      // 默认 USD → CNY
+      fromSel.value = 'USD';
+      toSel.value   = 'CNY';
+    }
+
+    // 换算核心
+    function convert() {
+      const from = fromSel.value;
+      const to   = toSel.value;
+      const amt  = parseFloat(amountIn.value) || 0;
+      if (!rates[from] || !rates[to]) return;
+
+      const res = amt * (rates[to] / rates[from]);
+      resultIn.value = res.toFixed(2);
+      txtResult.textContent = res.toFixed(2);
+      txtRate.textContent = `1 ${from} = ${(rates[to]/rates[from]).toFixed(4)} ${to}  (更新:${lastUpdate})`;
+    }
+
+    // 事件绑定
+    amountIn.addEventListener('input', convert);
+    fromSel.addEventListener('change', convert);
+    toSel.addEventListener('change', convert);
+    swapBtn.addEventListener('click', () => {
+      [fromSel.value, toSel.value] = [toSel.value, fromSel.value];
+      convert();
+    });
+
+    // 回车快速换算
+    amountIn.addEventListener('keydown', e => { if (e.key === 'Enter') convert(); });
+  </script>
+</body>
+</html>
